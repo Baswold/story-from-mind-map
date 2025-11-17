@@ -2,20 +2,44 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { AIConfig } from '../types';
 
+/**
+ * Represents a message in an AI conversation
+ */
 export interface AIMessage {
+  /** The role of the message sender */
   role: 'user' | 'assistant' | 'system';
+  /** The content of the message */
   content: string;
 }
 
+/**
+ * Represents a response from an AI provider
+ */
 export interface AIResponse {
+  /** The AI-generated content */
   content: string;
+  /** Token usage statistics if available */
   usage?: {
+    /** Number of input tokens consumed */
     inputTokens: number;
+    /** Number of output tokens generated */
     outputTokens: number;
   };
 }
 
+/**
+ * Service for interacting with various AI providers
+ * Supports Anthropic, OpenAI, OpenRouter, Google AI, Vertex AI, and Chinese models
+ */
 class AIService {
+  /**
+   * Sends a message to an AI provider and gets a response
+   * @param config - The AI provider configuration (API key, model, etc.)
+   * @param messages - Array of conversation messages
+   * @param systemPrompt - Optional system prompt to guide the AI's behavior
+   * @returns Promise resolving to the AI's response
+   * @throws Error if the provider is unsupported or if the API call fails
+   */
   async sendMessage(
     config: AIConfig,
     messages: AIMessage[],

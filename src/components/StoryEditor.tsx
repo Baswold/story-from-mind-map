@@ -4,7 +4,9 @@ import { useToast } from '../stores/toastStore';
 import { mindMapAgent } from '../agents/mindMapAgent';
 import { writerAgent } from '../agents/writerAgent';
 import { exportService } from '../services/exportService';
-import { FileText, Wand2, Loader2, Download, Upload, ChevronDown } from 'lucide-react';
+import { TemplateSelector } from './TemplateSelector';
+import type { StoryTemplate } from '../data/storyTemplates';
+import { FileText, Wand2, Loader2, Download, Upload, ChevronDown, BookOpen } from 'lucide-react';
 
 export function StoryEditor() {
   const {
@@ -23,6 +25,7 @@ export function StoryEditor() {
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState('');
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleGenerateFlowchart = async () => {
@@ -176,13 +179,27 @@ export function StoryEditor() {
     }
   };
 
+  const handleTemplateSelect = (template: StoryTemplate) => {
+    if (storyText.trim() && !confirm('This will replace your current story. Continue?')) {
+      return;
+    }
+
+    setStoryText(template.content);
+    setShowTemplates(false);
+    toast.success('Template Loaded!', `"${template.title}" has been loaded`);
+  };
+
   const wordCount = storyText.trim().split(/\s+/).filter((w) => w.length > 0).length;
   const charCount = storyText.length;
 
   return (
-    <div className="h-full flex flex-col bg-white rounded-lg shadow-sm border border-gray-200">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+    <>
+      {showTemplates && (
+        <TemplateSelector onSelect={handleTemplateSelect} onClose={() => setShowTemplates(false)} />
+      )}
+      <div className="h-full flex flex-col bg-white rounded-lg shadow-sm border border-gray-200">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
         <div className="flex items-center gap-3">
           <FileText className="w-5 h-5 text-gray-600" />
           <h2 className="text-lg font-semibold text-gray-800">Story</h2>
@@ -191,6 +208,15 @@ export function StoryEditor() {
           </span>
         </div>
         <div className="flex gap-2">
+          {/* Templates Button */}
+          <button
+            onClick={() => setShowTemplates(true)}
+            className="flex items-center gap-2 px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
+            title="Load story template"
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+
           {/* Import Button */}
           <input
             ref={fileInputRef}
@@ -289,5 +315,6 @@ export function StoryEditor() {
         style={{ fontSize: '16px', lineHeight: '1.8' }}
       />
     </div>
+    </>
   );
 }

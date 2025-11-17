@@ -1,7 +1,16 @@
+/**
+ * @fileoverview Mind Map Agent for analyzing stories and generating flowcharts
+ * This agent uses AI to extract narrative elements and relationships from stories
+ * and convert them into visual flowchart representations.
+ */
+
 import { aiService } from '../services/aiService';
 import { ragService } from '../services/ragService';
 import type { AIConfig, FlowchartData, StoryNode, StoryEdge } from '../types';
 
+/**
+ * System prompt that defines the AI's role and output format for flowchart generation
+ */
 const SYSTEM_PROMPT = `You are a Mind Map Agent specialized in analyzing stories and creating detailed flowcharts.
 
 Your task is to extract and organize story elements into a structured flowchart with nodes and edges.
@@ -33,9 +42,20 @@ Always respond with valid JSON in this format:
   ]
 }`;
 
+/**
+ * Agent responsible for generating and updating story flowcharts using AI
+ * Handles both short stories (processed directly) and long stories (using RAG)
+ */
 class MindMapAgent {
   /**
-   * Generate initial flowchart from story
+   * Generates an initial flowchart from a story
+   * For short stories (<= 3 chunks), processes directly
+   * For longer stories, uses RAG to process in batches and merges results
+   *
+   * @param story - The story text to analyze
+   * @param config - AI provider configuration
+   * @param onProgress - Optional callback for progress updates (0-100)
+   * @returns Promise resolving to the generated flowchart data
    */
   async generateFlowchart(
     story: string,
@@ -95,7 +115,15 @@ class MindMapAgent {
   }
 
   /**
-   * Update flowchart based on user changes
+   * Updates an existing flowchart based on user changes
+   * Uses AI to determine cascading effects of changes and maintain consistency
+   *
+   * @param currentFlowchart - The current state of the flowchart
+   * @param change - Description of the change made by the user
+   * @param _story - The original story (currently unused but available for context)
+   * @param config - AI provider configuration
+   * @param onProgress - Optional callback for progress updates (0-100)
+   * @returns Promise resolving to the updated flowchart with cascading changes applied
    */
   async updateFlowchart(
     currentFlowchart: FlowchartData,

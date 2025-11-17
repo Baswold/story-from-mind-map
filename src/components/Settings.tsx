@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAppStore } from '../stores/appStore';
+import { useToast } from '../stores/toastStore';
 import { Settings as SettingsIcon, Save, Eye, EyeOff } from 'lucide-react';
 import type { AIProvider, AIConfig } from '../types';
 
@@ -27,6 +28,7 @@ const DEFAULT_MODELS: Record<AIProvider, string> = {
 
 export function Settings() {
   const { settings, setSettings } = useAppStore();
+  const toast = useToast();
   const [showWriterKey, setShowWriterKey] = useState(false);
   const [showMindMapKey, setShowMindMapKey] = useState(false);
 
@@ -34,11 +36,16 @@ export function Settings() {
   const [mindMapConfig, setMindMapConfig] = useState<AIConfig>(settings.mindMapAgent);
 
   const handleSave = () => {
+    if (!writerConfig.apiKey && !mindMapConfig.apiKey) {
+      toast.warning('No API Keys Configured', 'Please add at least one API key to use the application');
+      return;
+    }
+
     setSettings({
       writerAgent: writerConfig,
       mindMapAgent: mindMapConfig,
     });
-    alert('Settings saved successfully!');
+    toast.success('Settings Saved!', 'Your AI configuration has been updated successfully');
   };
 
   const updateWriterConfig = (updates: Partial<AIConfig>) => {

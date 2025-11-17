@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import ReactFlow, {
   type Node,
   type Edge,
@@ -14,8 +14,10 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { useAppStore } from '../stores/appStore';
+import { useToast } from '../stores/toastStore';
 import { mindMapAgent } from '../agents/mindMapAgent';
-import { Network, Loader2, Save } from 'lucide-react';
+import { exportService } from '../services/exportService';
+import { Network, Loader2, Save, Download, ChevronDown, Upload } from 'lucide-react';
 import { StoryNode as CustomNode } from './nodes/StoryNode';
 
 const nodeTypes: NodeTypes = {
@@ -23,10 +25,15 @@ const nodeTypes: NodeTypes = {
 };
 
 export function FlowchartView() {
-  const { flowchart, updateFlowchart, storyText, settings, addTask, updateTask } = useAppStore();
+  const { flowchart, updateFlowchart, storyText, settings, addTask, updateTask, setFlowchart } = useAppStore();
+  const toast = useToast();
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const flowchartRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Sync flowchart from store to React Flow
   React.useEffect(() => {
@@ -97,7 +104,7 @@ export function FlowchartView() {
 
   const handleFlowchartUpdate = async (change: any) => {
     if (!settings.mindMapAgent.apiKey) {
-      alert('Please configure Mind Map Agent API key in Settings to enable automatic updates');
+      toast.warning('Configuration Required', 'Please configure Mind Map Agent API key in Settings to enable automatic updates');
       return;
     }
 
@@ -123,12 +130,15 @@ export function FlowchartView() {
 
       updateFlowchart(updated);
       updateTask(taskId, { status: 'completed', output: updated, progress: 100 });
+      toast.success('Flowchart Updated!', 'AI has processed your changes and updated the flowchart');
     } catch (error) {
       console.error('Failed to update flowchart:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       updateTask(taskId, {
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMessage,
       });
+      toast.error('Failed to Update Flowchart', errorMessage);
     } finally {
       setIsUpdating(false);
     }
@@ -147,6 +157,75 @@ export function FlowchartView() {
     });
 
     updateFlowchart({ nodes: updatedNodes, edges: flowchart.edges });
+    toast.success('Layout Saved!', 'Your flowchart layout has been saved');
+  };
+
+  const handleExportJSON = () => {
+    exportService.exportFlowchartAsJSON(flowchart);
+    toast.success('Flowchart Exported!', 'Downloaded as JSON file');
+    setShowExportMenu(false);
+  };
+
+  const handleExportMermaid = () => {
+    exportService.exportFlowchartAsMermaid(flowchart);
+    toast.success('Flowchart Exported!', 'Downloaded as Mermaid diagram');
+    setShowExportMenu(false);
+  };
+
+  const handleExportImage = async () => {
+    const element = flowchartRef.current?.querySelector('.react-flow') as HTMLElement;
+    if (!element) {
+      toast.error('Export Failed', 'Flowchart element not found');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      await exportService.exportFlowchartAsImage(element);
+      toast.success('Flowchart Exported!', 'Downloaded as PNG image');
+      setShowExportMenu(false);
+    } catch (error) {
+      toast.error('Export Failed', error instanceof Error ? error.message : 'Unknown error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportSVG = async () => {
+    const element = flowchartRef.current?.querySelector('.react-flow') as HTMLElement;
+    if (!element) {
+      toast.error('Export Failed', 'Flowchart element not found');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      await exportService.exportFlowchartAsSVG(element);
+      toast.success('Flowchart Exported!', 'Downloaded as SVG image');
+      setShowExportMenu(false);
+    } catch (error) {
+      toast.error('Export Failed', error instanceof Error ? error.message : 'Unknown error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleImportJSON = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const data = await exportService.importFlowchartFromJSON(file);
+      setFlowchart(data);
+      toast.success('Flowchart Imported!', `Loaded ${data.nodes.length} nodes and ${data.edges.length} connections`);
+    } catch (error) {
+      toast.error('Import Failed', error instanceof Error ? error.message : 'Invalid flowchart file');
+    }
+
+    // Reset input
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const getNodeColor = (type: string) => {
@@ -172,16 +251,76 @@ export function FlowchartView() {
             {flowchart.nodes.length} nodes · {flowchart.edges.length} connections
           </span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {isUpdating && (
             <div className="flex items-center gap-2 text-sm text-blue-600">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Updating...</span>
             </div>
           )}
+
+          {/* Import Button */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            onChange={handleImportJSON}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-2 px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
+            title="Import flowchart from JSON"
+          >
+            <Upload className="w-4 h-4" />
+          </button>
+
+          {/* Export Button */}
+          <div className="relative">
+            <button
+              onClick={() => setShowExportMenu(!showExportMenu)}
+              disabled={flowchart.nodes.length === 0 || isExporting}
+              className="flex items-center gap-2 px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              title="Export flowchart"
+            >
+              {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              <ChevronDown className="w-3 h-3" />
+            </button>
+
+            {showExportMenu && (
+              <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 z-10">
+                <button
+                  onClick={handleExportJSON}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm rounded-t-lg"
+                >
+                  Export as JSON
+                </button>
+                <button
+                  onClick={handleExportMermaid}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm"
+                >
+                  Export as Mermaid
+                </button>
+                <button
+                  onClick={handleExportImage}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm"
+                >
+                  Export as PNG
+                </button>
+                <button
+                  onClick={handleExportSVG}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm rounded-b-lg"
+                >
+                  Export as SVG
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             onClick={handleSaveLayout}
-            className="flex items-center gap-2 px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-700 transition-colors"
+            disabled={flowchart.nodes.length === 0}
+            className="flex items-center gap-2 px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <Save className="w-4 h-4" />
             Save Layout
@@ -214,7 +353,7 @@ export function FlowchartView() {
       </div>
 
       {/* React Flow Canvas */}
-      <div className="flex-1">
+      <div ref={flowchartRef} className="flex-1">
         {flowchart.nodes.length === 0 ? (
           <div className="h-full flex items-center justify-center text-gray-400">
             <div className="text-center">

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useAppStore } from '../stores/appStore';
+import { useToast } from '../stores/toastStore';
 import { mindMapAgent } from '../agents/mindMapAgent';
 import { writerAgent } from '../agents/writerAgent';
-import { FileText, Wand2, Loader2 } from 'lucide-react';
+import { exportService } from '../services/exportService';
+import { FileText, Wand2, Loader2, Download, Upload, ChevronDown } from 'lucide-react';
 
 export function StoryEditor() {
   const {
@@ -14,20 +16,23 @@ export function StoryEditor() {
     addTask,
     updateTask,
   } = useAppStore();
+  const toast = useToast();
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRewriting, setIsRewriting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState('');
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleGenerateFlowchart = async () => {
     if (!storyText.trim()) {
-      alert('Please enter a story first');
+      toast.warning('Please enter a story first', 'The story text area is empty');
       return;
     }
 
     if (!settings.mindMapAgent.apiKey) {
-      alert('Please configure Mind Map Agent API key in Settings');
+      toast.error('Configuration Required', 'Please configure Mind Map Agent API key in Settings');
       return;
     }
 
@@ -57,16 +62,18 @@ export function StoryEditor() {
       setFlowchart(newFlowchart);
       updateTask(taskId, { status: 'completed', output: newFlowchart, progress: 100 });
       setProgressMessage('Flowchart generated successfully!');
+      toast.success('Flowchart Generated!', `Created ${newFlowchart.nodes.length} nodes and ${newFlowchart.edges.length} connections`);
 
       // Switch to flowchart view
       useAppStore.getState().setActiveTab('flowchart');
     } catch (error) {
       console.error('Failed to generate flowchart:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       updateTask(taskId, {
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMessage,
       });
-      alert('Failed to generate flowchart. Please check your API key and try again.');
+      toast.error('Failed to Generate Flowchart', errorMessage + ' - Please check your API key and try again');
     } finally {
       setIsGenerating(false);
       setTimeout(() => {
@@ -78,17 +85,17 @@ export function StoryEditor() {
 
   const handleRewriteStory = async () => {
     if (!storyText.trim()) {
-      alert('Please enter an original story first');
+      toast.warning('Original Story Required', 'Please enter an original story first');
       return;
     }
 
     if (flowchart.nodes.length === 0) {
-      alert('Please generate a flowchart first');
+      toast.warning('Flowchart Required', 'Please generate a flowchart before rewriting');
       return;
     }
 
     if (!settings.writerAgent.apiKey) {
-      alert('Please configure Writer Agent API key in Settings');
+      toast.error('Configuration Required', 'Please configure Writer Agent API key in Settings');
       return;
     }
 
@@ -120,19 +127,52 @@ export function StoryEditor() {
       setStoryText(rewritten);
       updateTask(taskId, { status: 'completed', output: rewritten, progress: 100 });
       setProgressMessage('Story rewritten successfully!');
+      const wordCount = rewritten.trim().split(/\s+/).length;
+      toast.success('Story Rewritten!', `Generated ${wordCount} words based on your flowchart changes`);
     } catch (error) {
       console.error('Failed to rewrite story:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       updateTask(taskId, {
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMessage,
       });
-      alert('Failed to rewrite story. Please check your API key and try again.');
+      toast.error('Failed to Rewrite Story', errorMessage + ' - Please check your API key and try again');
     } finally {
       setIsRewriting(false);
       setTimeout(() => {
         setProgress(0);
         setProgressMessage('');
       }, 2000);
+    }
+  };
+
+  const handleExportText = () => {
+    exportService.exportStoryAsText(storyText);
+    toast.success('Story Exported!', 'Your story has been downloaded as a text file');
+    setShowExportMenu(false);
+  };
+
+  const handleExportMarkdown = () => {
+    exportService.exportStoryAsMarkdown(storyText, 'My Story');
+    toast.success('Story Exported!', 'Your story has been downloaded as a markdown file');
+    setShowExportMenu(false);
+  };
+
+  const handleImportStory = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const content = await exportService.importStoryFromFile(file);
+      setStoryText(content);
+      toast.success('Story Imported!', `Loaded ${file.name} successfully`);
+    } catch (error) {
+      toast.error('Import Failed', error instanceof Error ? error.message : 'Unknown error');
+    }
+
+    // Reset input
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   };
 
@@ -151,6 +191,52 @@ export function StoryEditor() {
           </span>
         </div>
         <div className="flex gap-2">
+          {/* Import Button */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,.md"
+            onChange={handleImportStory}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-2 px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
+            title="Import story from file"
+          >
+            <Upload className="w-4 h-4" />
+          </button>
+
+          {/* Export Button */}
+          <div className="relative">
+            <button
+              onClick={() => setShowExportMenu(!showExportMenu)}
+              disabled={!storyText.trim()}
+              className="flex items-center gap-2 px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              title="Export story"
+            >
+              <Download className="w-4 h-4" />
+              <ChevronDown className="w-3 h-3" />
+            </button>
+
+            {showExportMenu && (
+              <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 z-10">
+                <button
+                  onClick={handleExportText}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm rounded-t-lg"
+                >
+                  Export as Text
+                </button>
+                <button
+                  onClick={handleExportMarkdown}
+                  className="w-full text-left px-4 py-2 hover:bg-gray-50 text-sm rounded-b-lg"
+                >
+                  Export as Markdown
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             onClick={handleGenerateFlowchart}
             disabled={isGenerating || !storyText.trim()}

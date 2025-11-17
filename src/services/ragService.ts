@@ -1,42 +1,67 @@
 import type { StoryChunk } from '../types';
 
 class RAGService {
+  private stopWords = new Set([
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',
+    'has', 'he', 'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the',
+    'to', 'was', 'will', 'with', 'the', 'this', 'but', 'they', 'have',
+    'had', 'what', 'when', 'where', 'who', 'which', 'why', 'how',
+  ]);
+
   /**
-   * Chunk the story into smaller pieces for processing
+   * Chunk the story using intelligent boundary detection
+   * Improved version with better overlap and metadata
    */
-  chunkStory(story: string, chunkSize: number = 1000, _overlap: number = 100): StoryChunk[] {
-    const paragraphs = story.split('\n\n').filter((p) => p.trim().length > 0);
+  chunkStory(story: string, chunkSize: number = 1000, overlap: number = 200): StoryChunk[] {
+    const paragraphs = story.split(/\n\n+/).filter((p) => p.trim().length > 0);
     const chunks: StoryChunk[] = [];
     let currentChunk = '';
     let chunkId = 0;
+    let characterCount = 0;
 
     for (let i = 0; i < paragraphs.length; i++) {
-      const paragraph = paragraphs[i];
+      const paragraph = paragraphs[i].trim();
+      const potentialLength = currentChunk.length + paragraph.length + 2; // +2 for \n\n
 
-      if ((currentChunk + paragraph).length > chunkSize && currentChunk.length > 0) {
+      if (potentialLength > chunkSize && currentChunk.length > 0) {
+        // Extract characters mentioned in this chunk
+        const characters = this.extractCharacterNames(currentChunk);
+
         chunks.push({
           id: `chunk-${chunkId++}`,
           content: currentChunk.trim(),
           metadata: {
             paragraphNumber: i,
+            characters,
+            chunkIndex: chunks.length,
+            startChar: characterCount,
+            endChar: characterCount + currentChunk.length,
           },
         });
 
-        // Add overlap by including last few sentences
+        characterCount += currentChunk.length;
+
+        // Create overlap by taking last N characters
         const sentences = currentChunk.split(/[.!?]+/).filter((s) => s.trim());
-        const overlapText = sentences.slice(-2).join('. ') + '.';
-        currentChunk = overlapText + ' ' + paragraph;
+        const overlapSentences = sentences.slice(-Math.ceil(overlap / 100));
+        currentChunk = overlapSentences.join('. ') + (overlapSentences.length > 0 ? '. ' : '') + paragraph;
       } else {
         currentChunk += (currentChunk ? '\n\n' : '') + paragraph;
       }
     }
 
+    // Add final chunk
     if (currentChunk.trim()) {
+      const characters = this.extractCharacterNames(currentChunk);
       chunks.push({
         id: `chunk-${chunkId}`,
         content: currentChunk.trim(),
         metadata: {
           paragraphNumber: paragraphs.length - 1,
+          characters,
+          chunkIndex: chunks.length,
+          startChar: characterCount,
+          endChar: characterCount + currentChunk.length,
         },
       });
     }
@@ -45,22 +70,94 @@ class RAGService {
   }
 
   /**
-   * Simple embedding using character frequency (for client-side)
-   * In production, you'd use a real embedding model
+   * Extract potential character names from text
+   * Simple heuristic: capitalized words that appear multiple times
+   */
+  private extractCharacterNames(text: string): string[] {
+    const words = text.match(/\b[A-Z][a-z]+\b/g) || [];
+    const wordCount = new Map<string, number>();
+
+    words.forEach((word) => {
+      if (!this.stopWords.has(word.toLowerCase())) {
+        wordCount.set(word, (wordCount.get(word) || 0) + 1);
+      }
+    });
+
+    // Return names that appear at least twice
+    return Array.from(wordCount.entries())
+      .filter(([_, count]) => count >= 2)
+      .map(([name]) => name)
+      .slice(0, 10); // Limit to top 10
+  }
+
+  /**
+   * Create TF-IDF based embedding for better semantic matching
+   * This is more sophisticated than simple character frequency
    */
   async createSimpleEmbedding(text: string): Promise<number[]> {
-    const normalized = text.toLowerCase();
-    const vector = new Array(128).fill(0);
+    const words = this.tokenize(text);
+    const wordFreq = new Map<string, number>();
 
-    for (let i = 0; i < normalized.length; i++) {
-      const charCode = normalized.charCodeAt(i);
-      const index = charCode % 128;
-      vector[index] += 1;
-    }
+    // Count word frequencies
+    words.forEach((word) => {
+      wordFreq.set(word, (wordFreq.get(word) || 0) + 1);
+    });
 
-    // Normalize
+    // Create a vocabulary-based vector (using top 256 most common English words + document words)
+    const vector = new Array(256).fill(0);
+
+    // Hash words to vector indices
+    words.forEach((word) => {
+      const hash = this.hashString(word) % 256;
+      const tf = (wordFreq.get(word) || 0) / words.length;
+      vector[hash] += tf;
+    });
+
+    // Add n-gram features for better context
+    const bigrams = this.getNGrams(words, 2);
+    bigrams.forEach((bigram) => {
+      const hash = this.hashString(bigram) % 256;
+      vector[hash] += 0.5; // Weight bigrams less than individual words
+    });
+
+    // Normalize vector
     const magnitude = Math.sqrt(vector.reduce((sum, val) => sum + val * val, 0));
-    return vector.map((val) => val / magnitude);
+    return magnitude > 0 ? vector.map((val) => val / magnitude) : vector;
+  }
+
+  /**
+   * Tokenize text into words, removing stop words
+   */
+  private tokenize(text: string): string[] {
+    return text
+      .toLowerCase()
+      .replace(/[^\w\s]/g, ' ')
+      .split(/\s+/)
+      .filter((word) => word.length > 2 && !this.stopWords.has(word));
+  }
+
+  /**
+   * Generate n-grams from token list
+   */
+  private getNGrams(tokens: string[], n: number): string[] {
+    const ngrams: string[] = [];
+    for (let i = 0; i <= tokens.length - n; i++) {
+      ngrams.push(tokens.slice(i, i + n).join(' '));
+    }
+    return ngrams;
+  }
+
+  /**
+   * Simple string hashing function
+   */
+  private hashString(str: string): number {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      const char = str.charCodeAt(i);
+      hash = (hash << 5) - hash + char;
+      hash = hash & hash; // Convert to 32-bit integer
+    }
+    return Math.abs(hash);
   }
 
   /**
@@ -119,18 +216,110 @@ class RAGService {
   }
 
   /**
-   * Extract story summary for quick reference
+   * Extract story summary using extractive summarization
+   * Selects most important sentences based on word frequency
    */
   extractSummary(story: string, maxLength: number = 500): string {
     const sentences = story.split(/[.!?]+/).filter((s) => s.trim().length > 0);
-    let summary = '';
 
-    for (const sentence of sentences) {
-      if ((summary + sentence).length > maxLength) break;
-      summary += sentence + '. ';
+    if (sentences.length === 0) {
+      return story.substring(0, maxLength);
     }
 
-    return summary.trim() || story.substring(0, maxLength);
+    // Calculate sentence scores based on word importance
+    const wordFreq = new Map<string, number>();
+    const words = this.tokenize(story);
+
+    words.forEach((word) => {
+      wordFreq.set(word, (wordFreq.get(word) || 0) + 1);
+    });
+
+    const sentenceScores = sentences.map((sentence) => {
+      const sentenceWords = this.tokenize(sentence);
+      const score =
+        sentenceWords.reduce((sum, word) => sum + (wordFreq.get(word) || 0), 0) /
+        Math.max(sentenceWords.length, 1);
+      return { sentence, score };
+    });
+
+    // Sort by score and take top sentences
+    sentenceScores.sort((a, b) => b.score - a.score);
+
+    let summary = '';
+    for (const { sentence } of sentenceScores) {
+      const potentialSummary = summary + sentence + '. ';
+      if (potentialSummary.length > maxLength) break;
+      summary = potentialSummary;
+    }
+
+    return summary.trim() || sentences.slice(0, 3).join('. ') + '.';
+  }
+
+  /**
+   * Calculate BM25 score for ranking (alternative to embeddings)
+   */
+  calculateBM25Score(
+    query: string,
+    document: string,
+    avgDocLength: number,
+    k1: number = 1.5,
+    b: number = 0.75
+  ): number {
+    const queryTokens = this.tokenize(query);
+    const docTokens = this.tokenize(document);
+    const docLength = docTokens.length;
+
+    let score = 0;
+    queryTokens.forEach((term) => {
+      const termFreq = docTokens.filter((t) => t === term).length;
+      if (termFreq > 0) {
+        const idf = Math.log((1 + avgDocLength) / (1 + termFreq));
+        score +=
+          idf *
+          ((termFreq * (k1 + 1)) / (termFreq + k1 * (1 - b + (b * docLength) / avgDocLength)));
+      }
+    });
+
+    return score;
+  }
+
+  /**
+   * Hybrid search combining embeddings and BM25
+   */
+  async hybridSearch(
+    query: string,
+    chunks: StoryChunk[],
+    topK: number = 5,
+    embeddingWeight: number = 0.7
+  ): Promise<StoryChunk[]> {
+    const avgDocLength =
+      chunks.reduce((sum, chunk) => sum + this.tokenize(chunk.content).length, 0) / chunks.length;
+
+    const queryEmbedding = await this.createSimpleEmbedding(query);
+
+    // Calculate embeddings for chunks
+    const chunksWithEmbeddings = await Promise.all(
+      chunks.map(async (chunk) => ({
+        ...chunk,
+        embedding: chunk.embedding || (await this.createSimpleEmbedding(chunk.content)),
+      }))
+    );
+
+    // Calculate hybrid scores
+    const scoredChunks = chunksWithEmbeddings.map((chunk) => {
+      const embeddingScore = this.cosineSimilarity(queryEmbedding, chunk.embedding!);
+      const bm25Score = this.calculateBM25Score(query, chunk.content, avgDocLength);
+
+      // Normalize and combine scores
+      const normalizedBM25 = Math.min(bm25Score / 10, 1); // Rough normalization
+      const hybridScore = embeddingWeight * embeddingScore + (1 - embeddingWeight) * normalizedBM25;
+
+      return { chunk, score: hybridScore };
+    });
+
+    // Sort by score and return top K
+    scoredChunks.sort((a, b) => b.score - a.score);
+    return scoredChunks.slice(0, topK).map((s) => s.chunk);
   }
 }
 

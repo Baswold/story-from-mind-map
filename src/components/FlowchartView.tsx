@@ -15,7 +15,7 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 import { useAppStore } from '../stores/appStore';
 import { mindMapAgent } from '../agents/mindMapAgent';
-import { Network, Loader2, Save } from 'lucide-react';
+import { Network, Loader2, Trash2, RotateCcw } from 'lucide-react';
 import { StoryNode as CustomNode } from './nodes/StoryNode';
 
 const nodeTypes: NodeTypes = {
@@ -27,6 +27,8 @@ export function FlowchartView() {
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
+  const [selectedEdges, setSelectedEdges] = useState<string[]>([]);
 
   // Sync flowchart from store to React Flow
   React.useEffect(() => {
@@ -56,6 +58,11 @@ export function FlowchartView() {
       labelStyle: {
         fill: '#6b7280',
         fontSize: 12,
+        fontWeight: 500,
+      },
+      labelBgStyle: {
+        fill: 'white',
+        fillOpacity: 0.9,
       },
     }));
 
@@ -134,16 +141,32 @@ export function FlowchartView() {
     }
   };
 
-  const handleSaveLayout = () => {
-    const updatedNodes = nodes.map((node) => {
-      const originalNode = flowchart.nodes.find((n) => n.id === node.id);
-      if (originalNode) {
-        return {
-          ...originalNode,
-          position: node.position,
-        };
-      }
-      return originalNode!;
+  const handleDeleteSelected = () => {
+    if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
+
+    const confirmMsg = `Delete ${selectedNodes.length} node(s) and ${selectedEdges.length} edge(s)?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    const newNodes = flowchart.nodes.filter((n) => !selectedNodes.includes(n.id));
+    const newEdges = flowchart.edges.filter((e) => !selectedEdges.includes(e.id));
+
+    updateFlowchart({ nodes: newNodes, edges: newEdges });
+    setSelectedNodes([]);
+    setSelectedEdges([]);
+  };
+
+  const handleAutoLayout = () => {
+    // Simple force-directed layout
+    const updatedNodes = flowchart.nodes.map((node, idx) => {
+      const col = idx % 4;
+      const row = Math.floor(idx / 4);
+      return {
+        ...node,
+        position: {
+          x: col * 280 + 100,
+          y: row * 220 + 100,
+        },
+      };
     });
 
     updateFlowchart({ nodes: updatedNodes, edges: flowchart.edges });
@@ -151,76 +174,96 @@ export function FlowchartView() {
 
   const getNodeColor = (type: string) => {
     const colors = {
-      character: '#fef3c7',
-      moment: '#dbeafe',
-      relationship: '#fce7f3',
-      backstory: '#e0e7ff',
-      conflict: '#fee2e2',
-      theme: '#d1fae5',
+      character: '#f3e5f5',
+      moment: '#e3f2fd',
+      relationship: '#fce4ec',
+      backstory: '#ede7f6',
+      conflict: '#ffebee',
+      theme: '#e8f5e9',
     };
-    return colors[type as keyof typeof colors] || '#f3f4f6';
+    return colors[type as keyof typeof colors] || '#f5f5f5';
   };
 
+  const onSelectionChange = useCallback(({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
+    setSelectedNodes(nodes.map((n) => n.id));
+    setSelectedEdges(edges.map((e) => e.id));
+  }, []);
+
   return (
-    <div className="h-full flex flex-col bg-white rounded-lg shadow-sm border border-gray-200">
+    <div className="h-full flex flex-col bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg border border-purple-100/50 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-purple-100/50 bg-gradient-to-r from-white to-purple-50/30">
         <div className="flex items-center gap-3">
-          <Network className="w-5 h-5 text-gray-600" />
-          <h2 className="text-lg font-semibold text-gray-800">Flowchart</h2>
-          <span className="text-sm text-gray-500">
-            {flowchart.nodes.length} nodes · {flowchart.edges.length} connections
-          </span>
+          <div className="p-2 bg-gradient-to-br from-violet-500 to-purple-500 rounded-lg shadow-md">
+            <Network className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-gray-800">Flowchart</h2>
+            <p className="text-xs text-gray-500">
+              {flowchart.nodes.length} nodes · {flowchart.edges.length} connections
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {isUpdating && (
-            <div className="flex items-center gap-2 text-sm text-blue-600">
+            <div className="flex items-center gap-2 px-3 py-2 bg-purple-50 rounded-lg text-sm text-purple-700 font-medium">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Updating...</span>
             </div>
           )}
+          {(selectedNodes.length > 0 || selectedEdges.length > 0) && (
+            <button
+              onClick={handleDeleteSelected}
+              className="flex items-center gap-2 px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors text-sm font-medium"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete ({selectedNodes.length + selectedEdges.length})</span>
+            </button>
+          )}
           <button
-            onClick={handleSaveLayout}
-            className="flex items-center gap-2 px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-700 transition-colors"
+            onClick={handleAutoLayout}
+            className="flex items-center gap-2 px-3 py-2 bg-white border border-purple-200 text-gray-700 rounded-lg hover:bg-purple-50 transition-colors text-sm font-medium"
           >
-            <Save className="w-4 h-4" />
-            Save Layout
+            <RotateCcw className="w-4 h-4" />
+            <span>Auto Layout</span>
           </button>
         </div>
       </div>
 
       {/* Legend */}
-      <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap gap-4 text-xs">
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded" style={{ background: getNodeColor('character') }} />
-          <span className="text-gray-600">Character</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded" style={{ background: getNodeColor('moment') }} />
-          <span className="text-gray-600">Moment</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded" style={{ background: getNodeColor('relationship') }} />
-          <span className="text-gray-600">Relationship</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded" style={{ background: getNodeColor('conflict') }} />
-          <span className="text-gray-600">Conflict</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded" style={{ background: getNodeColor('theme') }} />
-          <span className="text-gray-600">Theme</span>
-        </div>
+      <div className="px-6 py-3 bg-gradient-to-r from-purple-50/50 to-fuchsia-50/50 border-b border-purple-100/50 flex flex-wrap gap-3 text-xs">
+        {[
+          { type: 'character', label: 'Character', color: '#f3e5f5' },
+          { type: 'moment', label: 'Moment', color: '#e3f2fd' },
+          { type: 'relationship', label: 'Relationship', color: '#fce4ec' },
+          { type: 'conflict', label: 'Conflict', color: '#ffebee' },
+          { type: 'theme', label: 'Theme', color: '#e8f5e9' },
+        ].map((item) => (
+          <div key={item.type} className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full border border-purple-200" style={{ background: item.color }} />
+            <span className="text-gray-600 font-medium">{item.label}</span>
+          </div>
+        ))}
       </div>
 
       {/* React Flow Canvas */}
-      <div className="flex-1">
+      <div className="flex-1 relative">
         {flowchart.nodes.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-gray-400">
-            <div className="text-center">
-              <Network className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>No flowchart yet</p>
-              <p className="text-sm mt-1">Generate one from your story</p>
+          <div className="h-full flex items-center justify-center">
+            <div className="text-center max-w-md">
+              <div className="inline-flex p-4 bg-gradient-to-br from-violet-100 to-purple-100 rounded-2xl mb-4">
+                <Network className="w-12 h-12 text-purple-600" />
+              </div>
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">No Flowchart Yet</h3>
+              <p className="text-sm text-gray-600 mb-4">
+                Generate a flowchart from your story to visualize characters, relationships, and plot points
+              </p>
+              <button
+                onClick={() => useAppStore.getState().setActiveTab('story')}
+                className="px-6 py-2 bg-gradient-to-r from-violet-600 to-purple-600 text-white rounded-xl hover:from-violet-700 hover:to-purple-700 transition-all shadow-md hover:shadow-lg text-sm font-medium"
+              >
+                Go to Story
+              </button>
             </div>
           </div>
         ) : (
@@ -230,20 +273,27 @@ export function FlowchartView() {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onSelectionChange={onSelectionChange}
             nodeTypes={nodeTypes}
             fitView
             minZoom={0.1}
             maxZoom={2}
+            className="bg-gradient-to-br from-slate-50 to-purple-50/30"
           >
-            <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="#e5e7eb" />
-            <Controls className="bg-white border border-gray-200 rounded-lg" />
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={20}
+              size={1.5}
+              color="#e9d5ff"
+            />
+            <Controls className="bg-white/90 backdrop-blur-sm border border-purple-200 rounded-xl shadow-lg" />
             <MiniMap
               nodeColor={(node) => {
                 const nodeData = node.data as any;
                 return getNodeColor(nodeData.nodeType);
               }}
-              maskColor="rgba(0, 0, 0, 0.1)"
-              className="bg-white border border-gray-200 rounded-lg"
+              maskColor="rgba(147, 51, 234, 0.1)"
+              className="bg-white/90 backdrop-blur-sm border border-purple-200 rounded-xl shadow-lg"
             />
           </ReactFlow>
         )}
@@ -256,9 +306,9 @@ function getEdgeColor(type: string): string {
   const colors = {
     love: '#ec4899',
     hate: '#ef4444',
-    friendship: '#3b82f6',
+    friendship: '#8b5cf6',
     rivalry: '#f97316',
-    causes: '#8b5cf6',
+    causes: '#a855f7',
     leads_to: '#9ca3af',
     part_of: '#6b7280',
   };

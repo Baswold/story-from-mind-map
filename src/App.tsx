@@ -3,22 +3,31 @@ import { useAppStore } from './stores/appStore';
 import { StoryEditor } from './components/StoryEditor';
 import { FlowchartView } from './components/FlowchartView';
 import { Settings } from './components/Settings';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ToastProvider } from './contexts/ToastContext';
 import { FileText, Network, Settings as SettingsIcon, Layout, Columns2 } from 'lucide-react';
+import { LAYOUT } from './constants';
+import { logger } from './services/logger';
 
-function App() {
+function AppContent() {
   const { activeTab, setActiveTab, isSplitView, toggleSplitView } = useAppStore();
 
   useEffect(() => {
     const handleResize = () => {
-      const shouldBeSplit = window.innerWidth >= 1024;
+      const shouldBeSplit = window.innerWidth >= LAYOUT.SPLIT_VIEW_BREAKPOINT;
       if (shouldBeSplit !== isSplitView) {
         useAppStore.getState().toggleSplitView();
+        logger.debug('View mode changed', 'App', { isSplitView: shouldBeSplit });
       }
     };
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [isSplitView]);
+
+  useEffect(() => {
+    logger.info('Application started', 'App');
+  }, []);
 
   return (
     <div className="h-screen flex flex-col bg-gray-100">
@@ -122,6 +131,25 @@ function App() {
         </p>
       </footer>
     </div>
+  );
+}
+
+/**
+ * Main App component wrapped with providers
+ */
+function App() {
+  return (
+    <ErrorBoundary
+      showDetails={import.meta.env.DEV}
+      onError={(error, errorInfo) => {
+        logger.error('Application error caught by boundary', 'ErrorBoundary', error);
+        logger.debug('Error info', 'ErrorBoundary', { errorInfo });
+      }}
+    >
+      <ToastProvider position="top-right">
+        <AppContent />
+      </ToastProvider>
+    </ErrorBoundary>
   );
 }
 

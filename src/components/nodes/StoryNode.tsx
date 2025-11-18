@@ -1,32 +1,17 @@
 import { memo, useState } from 'react';
 import { Handle, Position, type NodeProps } from 'reactflow';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { COLORS, NODE_ICONS } from '../../constants';
 
 export const StoryNode = memo(({ data }: NodeProps) => {
   const [collapsed, setCollapsed] = useState(data.collapsed || false);
 
   const getNodeColor = (type: string) => {
-    const colors = {
-      character: '#fef3c7',
-      moment: '#dbeafe',
-      relationship: '#fce7f3',
-      backstory: '#e0e7ff',
-      conflict: '#fee2e2',
-      theme: '#d1fae5',
-    };
-    return colors[type as keyof typeof colors] || '#f3f4f6';
+    return COLORS.NODES[type.toUpperCase() as keyof typeof COLORS.NODES] || COLORS.NODES.DEFAULT;
   };
 
   const getNodeIcon = (type: string) => {
-    const icons = {
-      character: '👤',
-      moment: '⭐',
-      relationship: '💫',
-      backstory: '📖',
-      conflict: '⚔️',
-      theme: '💡',
-    };
-    return icons[type as keyof typeof icons] || '📍';
+    return NODE_ICONS[type.toUpperCase() as keyof typeof NODE_ICONS] || NODE_ICONS.DEFAULT;
   };
 
   return (

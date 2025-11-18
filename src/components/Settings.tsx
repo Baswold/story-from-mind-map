@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { Settings as SettingsIcon, Save, Eye, EyeOff } from 'lucide-react';
+import { useToast } from '../contexts/ToastContext';
+import { validateApiKey } from '../utils/validation';
+import { logger } from '../services/logger';
+import { SUCCESS_MESSAGES } from '../constants';
 import type { AIProvider, AIConfig } from '../types';
 
 const AI_PROVIDERS: { value: AIProvider; label: string }[] = [
@@ -27,6 +31,7 @@ const DEFAULT_MODELS: Record<AIProvider, string> = {
 
 export function Settings() {
   const { settings, setSettings } = useAppStore();
+  const toast = useToast();
   const [showWriterKey, setShowWriterKey] = useState(false);
   const [showMindMapKey, setShowMindMapKey] = useState(false);
 
@@ -34,11 +39,43 @@ export function Settings() {
   const [mindMapConfig, setMindMapConfig] = useState<AIConfig>(settings.mindMapAgent);
 
   const handleSave = () => {
+    logger.info('Saving settings', 'Settings');
+
+    // Validate writer API key if provided
+    if (writerConfig.apiKey) {
+      const writerValidation = validateApiKey(writerConfig.apiKey);
+      if (!writerValidation.valid) {
+        toast.error(`Writer Agent: ${writerValidation.error}`);
+        logger.warn('Writer API key validation failed', 'Settings', {
+          error: writerValidation.error,
+        });
+        return;
+      }
+    }
+
+    // Validate mind map API key if provided
+    if (mindMapConfig.apiKey) {
+      const mindMapValidation = validateApiKey(mindMapConfig.apiKey);
+      if (!mindMapValidation.valid) {
+        toast.error(`Mind Map Agent: ${mindMapValidation.error}`);
+        logger.warn('Mind Map API key validation failed', 'Settings', {
+          error: mindMapValidation.error,
+        });
+        return;
+      }
+    }
+
     setSettings({
       writerAgent: writerConfig,
       mindMapAgent: mindMapConfig,
     });
-    alert('Settings saved successfully!');
+
+    logger.info('Settings saved successfully', 'Settings', {
+      writerProvider: writerConfig.provider,
+      mindMapProvider: mindMapConfig.provider,
+    });
+
+    toast.success(SUCCESS_MESSAGES.SETTINGS_SAVED);
   };
 
   const updateWriterConfig = (updates: Partial<AIConfig>) => {
